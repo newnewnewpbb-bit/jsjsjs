@@ -1,0 +1,711 @@
+-- MOBILE HUB | DELTA ANDROID
+-- ESP + AIM + FRIEND + HOODSIDE + CONFIG
+
+local Players = game:GetService("Players")
+local UIS = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local HttpService = game:GetService("HttpService")
+
+local LP = Players.LocalPlayer
+local Camera = workspace.CurrentCamera
+
+local GUI_NAME = "MobileHub_Delta"
+
+-- Удаляем старую версию
+pcall(function()
+    local parent = gethui and gethui() or LP:WaitForChild("PlayerGui")
+    local old = parent:FindFirstChild(GUI_NAME)
+    if old then old:Destroy() end
+end)
+
+local Config = {
+    ESP = true,
+    Highlight = true,
+    Name = true,
+    Distance = true,
+    Health = true,
+    ESPMaxDistance = 500,
+
+    AIM = false,
+    FOV = 150,
+    MaxDistance = 300,
+    Smoothness = 8,
+    TargetPart = "Head",
+    ShowFOV = true,
+
+    HoodsideAIM = false,
+    HoodsideShowFOV = true,
+    HoodsideADSOnly = false,
+    HoodsideFOV = 150,
+    HoodsideSmoothness = 8,
+    HoodsideMaxDistance = 300,
+    HoodsideTargetPart = "Head",
+
+    ShowAimButton = true,
+    ShowESPButton = true
+}
+
+local Friends = {}
+local FriendNames = {}
+local Highlights = {}
+local Labels = {}
+local LockedPlayer = nil
+
+local function getParent()
+    local success, result = pcall(function()
+        if gethui then return gethui() end
+        return LP:WaitForChild("PlayerGui")
+    end)
+
+    if success and result then return result end
+    return LP:WaitForChild("PlayerGui")
+end
+
+local GUI = Instance.new("ScreenGui")
+GUI.Name = GUI_NAME
+GUI.ResetOnSpawn = false
+GUI.IgnoreGuiInset = true
+GUI.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+GUI.Parent = getParent()
+
+local function corner(object, radius)
+    local c = Instance.new("UICorner")
+    c.CornerRadius = UDim.new(0, radius or 8)
+    c.Parent = object
+end
+
+local function stroke(object, color, thickness)
+    local s = Instance.new("UIStroke")
+    s.Color = color or Color3.fromRGB(65, 65, 85)
+    s.Thickness = thickness or 1
+    s.Parent = object
+    return s
+end
+
+local function makeButton(parent, text, size)
+    local b = Instance.new("TextButton")
+    b.Size = size or UDim2.new(1, -8, 0, 36)
+    b.BackgroundColor3 = Color3.fromRGB(40, 40, 55)
+    b.TextColor3 = Color3.new(1, 1, 1)
+    b.TextSize = 13
+    b.Font = Enum.Font.GothamSemibold
+    b.Text = text
+    b.AutoButtonColor = true
+    b.Parent = parent
+    corner(b, 7)
+    return b
+end
+
+-- MAIN MENU
+
+local Menu = Instance.new("Frame")
+Menu.Name = "MainMenu"
+Menu.Size = UDim2.fromOffset(330, 490)
+Menu.Position = UDim2.new(0.5, -165, 0.5, -245)
+Menu.BackgroundColor3 = Color3.fromRGB(20, 20, 29)
+Menu.Active = true
+Menu.Parent = GUI
+corner(Menu, 12)
+stroke(Menu, Color3.fromRGB(65, 65, 90), 1)
+
+local Header = makeButton(Menu, "MOBILE HUB  |  DRAG", UDim2.new(1, -12, 0, 36))
+Header.Position = UDim2.fromOffset(6, 6)
+Header.BackgroundColor3 = Color3.fromRGB(35, 95, 155)
+
+local Tabs = Instance.new("Frame")
+Tabs.Position = UDim2.fromOffset(6, 48)
+Tabs.Size = UDim2.new(1, -12, 0, 34)
+Tabs.BackgroundTransparency = 1
+Tabs.Parent = Menu
+
+local TabLayout = Instance.new("UIListLayout")
+TabLayout.FillDirection = Enum.FillDirection.Horizontal
+TabLayout.Padding = UDim.new(0, 3)
+TabLayout.Parent = Tabs
+
+local Content = Instance.new("ScrollingFrame")
+Content.Position = UDim2.fromOffset(6, 90)
+Content.Size = UDim2.new(1, -12, 1, -96)
+Content.BackgroundTransparency = 1
+Content.BorderSizePixel = 0
+Content.ScrollBarThickness = 3
+Content.AutomaticCanvasSize = Enum.AutomaticSize.Y
+Content.CanvasSize = UDim2.new()
+Content.Parent = Menu
+
+local ContentLayout = Instance.new("UIListLayout")
+ContentLayout.Padding = UDim.new(0, 6)
+ContentLayout.SortOrder = Enum.SortOrder.LayoutOrder
+ContentLayout.Parent = Content
+
+local function clearContent()
+    for _, child in ipairs(Content:GetChildren()) do
+        if child ~= ContentLayout then
+            child:Destroy()
+        end
+    end
+    Content.CanvasPosition = Vector2.zero
+end
+
+-- MENU DRAG
+
+do
+    local dragging = false
+    local dragStart
+    local startPosition
+
+    Header.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.Touch
+        or input.UserInputType == Enum.UserInputType.MouseButton1 then
+            dragging = true
+            dragStart = input.Position
+            startPosition = Menu.Position
+        end
+    end)
+
+    UIS.InputChanged:Connect(function(input)
+        if not dragging then return end
+
+        if input.UserInputType == Enum.UserInputType.Touch
+        or input.UserInputType == Enum.UserInputType.MouseMovement then
+            local delta = input.Position - dragStart
+
+            Menu.Position = UDim2.new(
+                startPosition.X.Scale,
+                startPosition.X.Offset + delta.X,
+                startPosition.Y.Scale,
+                startPosition.Y.Offset + delta.Y
+            )
+        end
+    end)
+
+    UIS.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.Touch
+        or input.UserInputType == Enum.UserInputType.MouseButton1 then
+            dragging = false
+        end
+    end)
+end
+
+-- ESP
+
+local function removeESP(player)
+    if Highlights[player] then
+        Highlights[player]:Destroy()
+        Highlights[player] = nil
+    end
+
+    if Labels[player] then
+        Labels[player]:Destroy()
+        Labels[player] = nil
+    end
+end
+
+local function createESP(player)
+    if player == LP then return end
+
+    if not Highlights[player] then
+        local h = Instance.new("Highlight")
+        h.Name = "PlayerHighlight"
+        h.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+        h.Parent = GUI
+        Highlights[player] = h
+    end
+
+    if not Labels[player] then
+        local bb = Instance.new("BillboardGui")
+        bb.Name = "PlayerInfo"
+        bb.Size = UDim2.fromOffset(180, 65)
+        bb.StudsOffset = Vector3.new(0, 3, 0)
+        bb.AlwaysOnTop = true
+        bb.Parent = GUI
+
+        local label = Instance.new("TextLabel")
+        label.Name = "InfoText"
+        label.Size = UDim2.fromScale(1, 1)
+        label.BackgroundTransparency = 1
+        label.TextColor3 = Color3.new(1, 1, 1)
+        label.TextStrokeTransparency = 0
+        label.TextScaled = true
+        label.Font = Enum.Font.GothamBold
+        label.Parent = bb
+
+        Labels[player] = bb
+    end
+end
+
+local function updateESP()
+    local myCharacter = LP.Character
+    local myRoot = myCharacter and myCharacter:FindFirstChild("HumanoidRootPart")
+
+    for _, player in ipairs(Players:GetPlayers()) do
+        if player ~= LP then
+            local character = player.Character
+            local root = character and character:FindFirstChild("HumanoidRootPart")
+            local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+
+            local distance = math.huge
+
+            if root and myRoot then
+                distance = (root.Position - myRoot.Position).Magnitude * 0.28
+            end
+
+            if Config.ESP and character and root and humanoid
+            and humanoid.Health > 0 and distance <= Config.ESPMaxDistance then
+
+                createESP(player)
+
+                local h = Highlights[player]
+                h.Adornee = character
+                h.Enabled = Config.Highlight
+
+                if Friends[player.UserId] then
+                    h.FillColor = Color3.fromRGB(0, 255, 80)
+                    h.OutlineColor = Color3.fromRGB(120, 255, 150)
+                else
+                    h.FillColor = Color3.fromRGB(255, 45, 45)
+                    h.OutlineColor = Color3.new(1, 1, 1)
+                end
+
+                local bb = Labels[player]
+                bb.Adornee = root
+                bb.Enabled = Config.Name or Config.Distance or Config.Health
+
+                local lines = {}
+
+                if Config.Name then
+                    table.insert(lines, player.DisplayName)
+                end
+
+                if Config.Distance and myRoot then
+                    table.insert(lines, math.floor(distance) .. " m")
+                end
+
+                if Config.Health then
+                    table.insert(lines,
+                        "HP: " .. math.floor(humanoid.Health)
+                        .. "/" .. math.floor(humanoid.MaxHealth))
+                end
+
+                bb.InfoText.Text = table.concat(lines, "\n")
+            else
+                if Highlights[player] then
+                    Highlights[player].Enabled = false
+                end
+
+                if Labels[player] then
+                    Labels[player].Enabled = false
+                end
+            end
+        end
+    end
+end
+
+-- AIM HELPERS
+
+local function isADSActive()
+    local character = LP.Character
+    if not character then return false end
+
+    local tool = character:FindFirstChildOfClass("Tool")
+    if not tool then return false end
+
+    if tool:GetAttribute("ADS") == true then
+        return true
+    end
+
+    local value = tool:FindFirstChild("ADS")
+        or tool:FindFirstChild("IsAiming")
+        or tool:FindFirstChild("Aiming")
+
+    return value ~= nil and value:IsA("BoolValue") and value.Value
+end
+
+local function isVisible(character, part)
+    local params = RaycastParams.new()
+    params.FilterType = Enum.RaycastFilterType.Exclude
+    params.FilterDescendantsInstances = {LP.Character}
+    params.IgnoreWater = true
+
+    local origin = Camera.CFrame.Position
+    local direction = part.Position - origin
+    local result = workspace:Raycast(origin, direction, params)
+
+    return result ~= nil and result.Instance:IsDescendantOf(character)
+end
+
+local function getTarget(fov, maxDistance, targetPart)
+    local bestPlayer = nil
+    local bestPart = nil
+    local bestDistance = fov
+
+    local center = Camera.ViewportSize / 2
+    local myCharacter = LP.Character
+    local myRoot = myCharacter and myCharacter:FindFirstChild("HumanoidRootPart")
+
+    if not myRoot then
+        return nil, nil
+    end
+
+    for _, player in ipairs(Players:GetPlayers()) do
+        if player ~= LP and not Friends[player.UserId] then
+            local character = player.Character
+
+            if character then
+                local part = character:FindFirstChild(targetPart)
+                local root = character:FindFirstChild("HumanoidRootPart")
+                local humanoid = character:FindFirstChildOfClass("Humanoid")
+
+                if part and root and humanoid and humanoid.Health > 0 then
+                    local worldDistance = (root.Position - myRoot.Position).Magnitude
+                    local screen, onScreen = Camera:WorldToViewportPoint(part.Position)
+
+                    local screenDistance = (
+                        Vector2.new(screen.X, screen.Y) - center
+                    ).Magnitude
+
+                    if worldDistance <= maxDistance
+                    and screenDistance < bestDistance
+                    and onScreen
+                    and isVisible(character, part) then
+                        bestDistance = screenDistance
+                        bestPlayer = player
+                        bestPart = part
+                    end
+                end
+            end
+        end
+    end
+
+    return bestPlayer, bestPart
+end
+
+-- FOV CIRCLES
+
+local function makeCircle(name)
+    local frame = Instance.new("Frame")
+    frame.Name = name
+    frame.AnchorPoint = Vector2.new(0.5, 0.5)
+    frame.Position = UDim2.fromScale(0.5, 0.5)
+    frame.BackgroundTransparency = 1
+    frame.BorderSizePixel = 0
+    frame.Parent = GUI
+
+    local c = Instance.new("UICorner")
+    c.CornerRadius = UDim.new(1, 0)
+    c.Parent = frame
+
+    local s = Instance.new("UIStroke")
+    s.Thickness = 2
+    s.Color = Color3.new(1, 1, 1)
+    s.Parent = frame
+
+    return frame
+end
+
+local FOVCircle = makeCircle("AIM_FOV")
+local HoodsideCircle = makeCircle("HOODSIDE_FOV")
+
+-- FLOATING BUTTONS
+
+local function makeFloatingButton(text, position, callback)
+    local button = makeButton(GUI, text, UDim2.fromOffset(56, 56))
+    button.Position = position
+    button.BackgroundColor3 = Color3.fromRGB(35, 95, 155)
+    button.TextSize = 12
+    button.Active = true
+    corner(button, 100)
+
+    local startInput
+    local initialPosition
+    local activeInput
+    local moved = false
+
+    button.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.Touch
+        or input.UserInputType == Enum.UserInputType.MouseButton1 then
+            activeInput = input
+            startInput = input.Position
+            initialPosition = button.Position
+            moved = false
+        end
+    end)
+
+    UIS.InputChanged:Connect(function(input)
+        if not activeInput then return end
+
+        local isTouch = activeInput.UserInputType == Enum.UserInputType.Touch
+            and input == activeInput
+
+        local isMouse = activeInput.UserInputType == Enum.UserInputType.MouseButton1
+            and input.UserInputType == Enum.UserInputType.MouseMovement
+
+        if isTouch or isMouse then
+            local delta = input.Position - startInput
+
+            if delta.Magnitude > 6 then
+                moved = true
+            end
+
+            button.Position = UDim2.new(
+                initialPosition.X.Scale,
+                initialPosition.X.Offset + delta.X,
+                initialPosition.Y.Scale,
+                initialPosition.Y.Offset + delta.Y
+            )
+        end
+    end)
+
+    UIS.InputEnded:Connect(function(input)
+        if activeInput and (
+            input == activeInput
+            or input.UserInputType == Enum.UserInputType.MouseButton1
+        ) then
+            if not moved then callback() end
+            activeInput = nil
+        end
+    end)
+
+    return button
+end
+
+local MenuButton = makeFloatingButton(
+    "MENU",
+    UDim2.fromOffset(15, 220),
+    function()
+        Menu.Visible = not Menu.Visible
+    end
+)
+
+local AimButton = makeFloatingButton(
+    "AIM",
+    UDim2.new(1, -70, 0.55, 0),
+    function()
+        Config.AIM = not Config.AIM
+        if not Config.AIM then LockedPlayer = nil end
+    end
+)
+
+local ESPButton = makeFloatingButton(
+    "ESP",
+    UDim2.new(1, -70, 0.68, 0),
+    function()
+        Config.ESP = not Config.ESP
+    end
+)
+
+local function refreshFloatingButtons()
+    AimButton.Visible = Config.ShowAimButton
+    ESPButton.Visible = Config.ShowESPButton
+end
+
+-- UI CONTROLS
+
+local function addToggle(label, key, callback)
+    local button = makeButton(Content, "")
+
+    local function refresh()
+        button.Text = label .. ": " .. (Config[key] and "ON" or "OFF")
+        button.BackgroundColor3 = Config[key]
+            and Color3.fromRGB(30, 105, 75)
+            or Color3.fromRGB(40, 40, 55)
+    end
+
+    refresh()
+
+    button.Activated:Connect(function()
+        Config[key] = not Config[key]
+        refresh()
+
+        if callback then callback() end
+    end)
+
+    return button
+end
+
+local function addSlider(label, key, minValue, maxValue, step)
+    local holder = Instance.new("Frame")
+    holder.Size = UDim2.new(1, -8, 0, 65)
+    holder.BackgroundColor3 = Color3.fromRGB(40, 40, 55)
+    holder.Parent = Content
+    corner(holder, 7)
+
+    local title = Instance.new("TextLabel")
+    title.Size = UDim2.new(1, -12, 0, 25)
+    title.Position = UDim2.fromOffset(6, 2)
+    title.BackgroundTransparency = 1
+    title.TextColor3 = Color3.new(1, 1, 1)
+    title.TextSize = 13
+    title.Font = Enum.Font.Gotham
+    title.TextXAlignment = Enum.TextXAlignment.Left
+    title.Parent = holder
+
+    local minus = makeButton(holder, "-", UDim2.fromOffset(35, 27))
+    minus.Position = UDim2.fromOffset(7, 32)
+
+    local plus = makeButton(holder, "+", UDim2.fromOffset(35, 27))
+    plus.Position = UDim2.new(1, -42, 0, 32)
+
+    local valueButton = makeButton(holder, "", UDim2.new(1, -94, 0, 27))
+    valueButton.Position = UDim2.fromOffset(47, 32)
+    valueButton.BackgroundColor3 = Color3.fromRGB(30, 75, 115)
+
+    local function refresh()
+        title.Text = label
+        valueButton.Text = tostring(Config[key])
+    end
+
+    local function change(amount)
+        Config[key] = math.clamp(
+            Config[key] + amount,
+            minValue,
+            maxValue
+        )
+        refresh()
+    end
+
+    minus.Activated:Connect(function()
+        change(-step)
+    end)
+
+    plus.Activated:Connect(function()
+        change(step)
+    end)
+
+    valueButton.Activated:Connect(function()
+        Config[key] = minValue
+        refresh()
+    end)
+
+    refresh()
+end
+
+local function addTargetButton(label, key)
+    local button = makeButton(Content, "")
+
+    local function refresh()
+        button.Text = label .. ": " .. Config[key]
+    end
+
+    button.Activated:Connect(function()
+        Config[key] = Config[key] == "Head"
+            and "HumanoidRootPart"
+            or "Head"
+        LockedPlayer = nil
+        refresh()
+    end)
+
+    refresh()
+end
+
+-- ESP TAB
+
+local function showESP()
+    clearContent()
+
+    addToggle("ESP", "ESP")
+    addToggle("Highlight", "Highlight")
+    addToggle("Name", "Name")
+    addToggle("Distance", "Distance")
+    addToggle("Health", "Health")
+    addSlider("ESP Distance (meters)", "ESPMaxDistance", 50, 2000, 50)
+end
+
+-- AIM TAB
+
+local function showAIM()
+    clearContent()
+
+    addToggle("Aim Assist", "AIM", function()
+        if not Config.AIM then LockedPlayer = nil end
+    end)
+
+    addSlider("FOV radius", "FOV", 25, 500, 5)
+    addSlider("Max Distance", "MaxDistance", 50, 1000, 10)
+    addSlider("Smoothness", "Smoothness", 1, 25, 1)
+    addTargetButton("Target Part", "TargetPart")
+    addToggle("Show FOV", "ShowFOV")
+end
+
+-- HOODSIDE TAB
+
+local function showHoodside()
+    clearContent()
+
+    addToggle("Hoodside AIM", "HoodsideAIM", function()
+        if not Config.HoodsideAIM then LockedPlayer = nil end
+    end)
+
+    addToggle("Hoodside Show FOV", "HoodsideShowFOV")
+    addToggle("ADS Only", "HoodsideADSOnly")
+
+    addSlider("Hoodside FOV", "HoodsideFOV", 25, 500, 5)
+    addSlider("Hoodside Smoothness", "HoodsideSmoothness", 1, 25, 1)
+    addSlider("Hoodside Max Distance", "HoodsideMaxDistance", 50, 1000, 10)
+    addTargetButton("Hoodside Target", "HoodsideTargetPart")
+end
+
+-- BUTTON TAB
+
+local function showButtons()
+    clearContent()
+
+    addToggle("Show AIM button", "ShowAimButton", refreshFloatingButtons)
+    addToggle("Show ESP button", "ShowESPButton", refreshFloatingButtons)
+end
+
+-- FRIEND TAB
+
+local function showFriends()
+    clearContent()
+
+    local columns = Instance.new("Frame")
+    columns.Size = UDim2.new(1, -8, 0, 400)
+    columns.BackgroundTransparency = 1
+    columns.Parent = Content
+
+    local function createColumn(titleText, position, isRemove)
+        local column = Instance.new("Frame")
+        column.Size = UDim2.new(0.5, -4, 1, 0)
+        column.Position = position
+        column.BackgroundColor3 = Color3.fromRGB(30, 30, 42)
+        column.Parent = columns
+        corner(column, 7)
+
+        local title = Instance.new("TextLabel")
+        title.Size = UDim2.new(1, 0, 0, 30)
+        title.BackgroundTransparency = 1
+        title.Text = titleText
+        title.TextColor3 = Color3.new(1, 1, 1)
+        title.Font = Enum.Font.GothamBold
+        title.TextSize = 13
+        title.Parent = column
+
+        local list = Instance.new("ScrollingFrame")
+        list.Position = UDim2.fromOffset(3, 32)
+        list.Size = UDim2.new(1, -6, 1, -36)
+        list.BackgroundTransparency = 1
+        list.BorderSizePixel = 0
+        list.ScrollBarThickness = 2
+        list.AutomaticCanvasSize = Enum.AutomaticSize.Y
+        list.CanvasSize = UDim2.new()
+        list.Parent = column
+
+        local layout = Instance.new("UIListLayout")
+        layout.Padding = UDim.new(0, 4)
+        layout.Parent = list
+
+        local function refresh()
+            for _, child in ipairs(list:GetChildren()) do
+                if child ~= layout then child:Destroy() end
+            end
+
+            if isRemove then
+                for userId, name in pairs(FriendNames) do
+                    local b = makeButton(
+                        list,
+                        name .. "  [REMOVE]",
+                        UDim2.new(1, -4, 0, 34)
+                    )
+
+ 
