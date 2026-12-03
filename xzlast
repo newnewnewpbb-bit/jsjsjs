@@ -1,0 +1,738 @@
+-- MOBILE ESP + AIM + FRIEND
+-- Roblox LocalScript
+
+local Players = game:GetService("Players")
+local UIS = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+
+local LP = Players.LocalPlayer
+local Camera = workspace.CurrentCamera
+
+local Config = {
+    ESP = true,
+    Highlight = true,
+    Name = true,
+    Distance = true,
+    Health = true,
+
+    AIM = false,
+    FOV = 150,
+    MaxDistance = 300,
+    Smoothness = 8,
+    TargetPart = "Head",
+    ShowFOV = false,
+
+    ShowAimButton = false,
+    ShowESPButton = false,
+
+    OutlineEnabled = true,
+    OutlineThickness = 0.05,
+    OutlineColor = Color3.fromRGB(255,255,255),
+    OutlineStrength = 0
+}
+
+local Friends = {}
+local Highlights = {}
+local Labels = {}
+local Outlines = {}
+
+local LockedTarget = nil
+
+-- GUI
+
+local GUI = Instance.new("ScreenGui")
+GUI.Name = "MobileESP_AIM"
+GUI.ResetOnSpawn = false
+GUI.Parent = LP:WaitForChild("PlayerGui")
+
+local function corner(obj, radius)
+    local c = Instance.new("UICorner")
+    c.CornerRadius = UDim.new(0, radius or 8)
+    c.Parent = obj
+end
+
+local function createButton(parent, text, height)
+    local b = Instance.new("TextButton")
+    b.Size = UDim2.new(1, -8, 0, height or 38)
+    b.BackgroundColor3 = Color3.fromRGB(42,42,55)
+    b.TextColor3 = Color3.new(1,1,1)
+    b.TextSize = 14
+    b.Font = Enum.Font.Gotham
+    b.Text = text
+    b.Parent = parent
+    corner(b)
+    return b
+end
+
+local Menu = Instance.new("Frame")
+Menu.Size = UDim2.fromOffset(290,460)
+Menu.Position = UDim2.new(0.5,-145,0.5,-230)
+Menu.BackgroundColor3 = Color3.fromRGB(22,22,30)
+Menu.Parent = GUI
+Menu.Active = true
+corner(Menu)
+
+local Header = createButton(Menu,"MOBILE MENU",35)
+Header.Position = UDim2.fromOffset(4,4)
+Header.Size = UDim2.new(1,-8,0,35)
+
+local Tabs = Instance.new("Frame")
+Tabs.Position = UDim2.fromOffset(4,44)
+Tabs.Size = UDim2.new(1,-8,0,36)
+Tabs.BackgroundTransparency = 1
+Tabs.Parent = Menu
+
+local TabLayout = Instance.new("UIListLayout")
+TabLayout.FillDirection = Enum.FillDirection.Horizontal
+TabLayout.Padding = UDim.new(0,3)
+TabLayout.Parent = Tabs
+
+local Content = Instance.new("ScrollingFrame")
+Content.Position = UDim2.fromOffset(4,84)
+Content.Size = UDim2.new(1,-8,1,-90)
+Content.BackgroundTransparency = 1
+Content.BorderSizePixel = 0
+Content.ScrollBarThickness = 4
+Content.AutomaticCanvasSize = Enum.AutomaticSize.Y
+Content.CanvasSize = UDim2.new()
+Content.Parent = Menu
+
+local ContentLayout = Instance.new("UIListLayout")
+ContentLayout.Padding = UDim.new(0,6)
+ContentLayout.Parent = Content
+
+local ContentPadding = Instance.new("UIPadding")
+ContentPadding.PaddingTop = UDim.new(0,4)
+ContentPadding.PaddingBottom = UDim.new(0,8)
+ContentPadding.PaddingLeft = UDim.new(0,4)
+ContentPadding.PaddingRight = UDim.new(0,4)
+ContentPadding.Parent = Content
+
+local function clear()
+    for _,v in ipairs(Content:GetChildren()) do
+        if not v:IsA("UIListLayout") and not v:IsA("UIPadding") then
+            v:Destroy()
+        end
+    end
+end
+
+local function addToggle(label,key,callback)
+    local b = createButton(Content,"")
+
+    local function refresh()
+        b.Text = label..": "..(Config[key] and "ON" or "OFF")
+        b.BackgroundColor3 = Config[key]
+            and Color3.fromRGB(35,100,65)
+            or Color3.fromRGB(42,42,55)
+    end
+
+    refresh()
+
+    b.Activated:Connect(function()
+        Config[key] = not Config[key]
+        refresh()
+        if callback then callback() end
+    end)
+
+    return b
+end
+
+local function addSlider(label,key,minValue,maxValue)
+    local holder = Instance.new("Frame")
+    holder.Size = UDim2.new(1,-8,0,62)
+    holder.BackgroundColor3 = Color3.fromRGB(42,42,55)
+    holder.Parent = Content
+    corner(holder)
+
+    local title = Instance.new("TextLabel")
+    title.Size = UDim2.new(1,-16,0,25)
+    title.Position = UDim2.fromOffset(8,2)
+    title.BackgroundTransparency = 1
+    title.TextColor3 = Color3.new(1,1,1)
+    title.TextSize = 13
+    title.TextXAlignment = Enum.TextXAlignment.Left
+    title.Parent = holder
+
+    local track = Instance.new("Frame")
+    track.Position = UDim2.new(0,10,0,39)
+    track.Size = UDim2.new(1,-20,0,8)
+    track.BackgroundColor3 = Color3.fromRGB(75,75,90)
+    track.Active = true
+    track.Parent = holder
+    corner(track,6)
+
+    local fill = Instance.new("Frame")
+    fill.BackgroundColor3 = Color3.fromRGB(80,155,255)
+    fill.Size = UDim2.new(0,0,1,0)
+    fill.Parent = track
+    corner(fill,6)
+
+    local function refresh()
+        local value = math.clamp(Config[key],minValue,maxValue)
+        local ratio = (value-minValue)/(maxValue-minValue)
+        fill.Size = UDim2.new(ratio,0,1,0)
+        title.Text = label..": "..string.format("%.2f",value)
+    end
+
+    local function setValue(x)
+        local width = track.AbsoluteSize.X
+        if width <= 0 then return end
+
+        local ratio = math.clamp(
+            (x-track.AbsolutePosition.X)/width,0,1
+        )
+
+        Config[key] = minValue+(maxValue-minValue)*ratio
+        refresh()
+    end
+
+    local sliding = false
+
+    track.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.Touch
+        or input.UserInputType == Enum.UserInputType.MouseButton1 then
+            sliding = true
+            setValue(input.Position.X)
+        end
+    end)
+
+    UIS.InputChanged:Connect(function(input)
+        if sliding and (
+            input.UserInputType == Enum.UserInputType.Touch
+            or input.UserInputType == Enum.UserInputType.MouseMovement
+        ) then
+            setValue(input.Position.X)
+        end
+    end)
+
+    UIS.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.Touch
+        or input.UserInputType == Enum.UserInputType.MouseButton1 then
+            sliding = false
+        end
+    end)
+
+    refresh()
+end
+
+-- DRAG MENU
+
+local function makeDraggable(object)
+    local active
+    local startPosition
+    local startInput
+
+    object.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.Touch
+        or input.UserInputType == Enum.UserInputType.MouseButton1 then
+            active = input
+            startInput = input.Position
+            startPosition = object.Position
+        end
+    end)
+
+    UIS.InputChanged:Connect(function(input)
+        if not active then return end
+
+        local valid =
+            input.UserInputType == Enum.UserInputType.MouseMovement
+            or (active.UserInputType == Enum.UserInputType.Touch and input == active)
+
+        if valid then
+            local delta = input.Position-startInput
+
+            object.Position = UDim2.new(
+                startPosition.X.Scale,
+                startPosition.X.Offset+delta.X,
+                startPosition.Y.Scale,
+                startPosition.Y.Offset+delta.Y
+            )
+        end
+    end)
+
+    UIS.InputEnded:Connect(function(input)
+        if input == active
+        or input.UserInputType == Enum.UserInputType.MouseButton1 then
+            active = nil
+        end
+    end)
+end
+
+makeDraggable(Header)
+
+-- FLOATING MENU BUTTON
+
+local function floatingButton(text,position,callback)
+    local b = Instance.new("TextButton")
+    b.Size = UDim2.fromOffset(56,56)
+    b.Position = position
+    b.BackgroundColor3 = Color3.fromRGB(42,42,55)
+    b.TextColor3 = Color3.new(1,1,1)
+    b.Text = text
+    b.TextSize = 13
+    b.Font = Enum.Font.GothamBold
+    b.Parent = GUI
+    b.Active = true
+    corner(b,30)
+
+    local active
+    local startInput
+    local startPosition
+    local moved = false
+
+    b.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.Touch
+        or input.UserInputType == Enum.UserInputType.MouseButton1 then
+            active = input
+            startInput = input.Position
+            startPosition = b.Position
+            moved = false
+        end
+    end)
+
+    UIS.InputChanged:Connect(function(input)
+        if not active then return end
+
+        local valid =
+            (active.UserInputType == Enum.UserInputType.MouseButton1
+                and input.UserInputType == Enum.UserInputType.MouseMovement)
+            or (active.UserInputType == Enum.UserInputType.Touch
+                and input == active)
+
+        if valid then
+            local delta = input.Position-startInput
+
+            if delta.Magnitude > 6 then
+                moved = true
+            end
+
+            b.Position = UDim2.new(
+                startPosition.X.Scale,
+                startPosition.X.Offset+delta.X,
+                startPosition.Y.Scale,
+                startPosition.Y.Offset+delta.Y
+            )
+        end
+    end)
+
+    UIS.InputEnded:Connect(function(input)
+        if active and (
+            input == active
+            or input.UserInputType == Enum.UserInputType.MouseButton1
+        ) then
+            if not moved then callback() end
+            active = nil
+        end
+    end)
+
+    return b
+end
+
+local MenuCircle = floatingButton(
+    "MENU",
+    UDim2.fromOffset(18,220),
+    function()
+        Menu.Visible = not Menu.Visible
+    end
+)
+
+local AimButton
+local ESPButton
+
+local function refreshFloatingButtons()
+    if Config.ShowAimButton then
+        if not AimButton then
+            AimButton = floatingButton(
+                "AIM",
+                UDim2.new(1,-75,0.55,0),
+                function()
+                    Config.AIM = not Config.AIM
+                    if not Config.AIM then LockedTarget = nil end
+                end
+            )
+        end
+        AimButton.Visible = true
+    elseif AimButton then
+        AimButton.Visible = false
+    end
+
+    if Config.ShowESPButton then
+        if not ESPButton then
+            ESPButton = floatingButton(
+                "ESP",
+                UDim2.new(1,-75,0.68,0),
+                function()
+                    Config.ESP = not Config.ESP
+                end
+            )
+        end
+        ESPButton.Visible = true
+    elseif ESPButton then
+        ESPButton.Visible = false
+    end
+end
+
+-- FOV CIRCLE
+
+local FOVCircle = Instance.new("Frame")
+FOVCircle.Name = "FOVCircle"
+FOVCircle.AnchorPoint = Vector2.new(0.5,0.5)
+FOVCircle.BackgroundTransparency = 1
+FOVCircle.Position = UDim2.fromScale(0.5,0.5)
+FOVCircle.Size = UDim2.fromOffset(Config.FOV*2,Config.FOV*2)
+FOVCircle.Parent = GUI
+
+corner(FOVCircle,500)
+
+local FOVStroke = Instance.new("UIStroke")
+FOVStroke.Thickness = 2
+FOVStroke.Color = Color3.new(1,1,1)
+FOVStroke.Parent = FOVCircle
+
+-- ESP
+
+local function removeESP(player)
+    if Highlights[player] then
+        Highlights[player]:Destroy()
+        Highlights[player] = nil
+    end
+
+    if Labels[player] then
+        Labels[player]:Destroy()
+        Labels[player] = nil
+    end
+
+    if Outlines[player] then
+        for _,box in pairs(Outlines[player]) do
+            box:Destroy()
+        end
+        Outlines[player] = nil
+    end
+end
+
+local function createESP(player,character)
+    if player == LP then return end
+
+    if not Highlights[player] then
+        local h = Instance.new("Highlight")
+        h.FillTransparency = 0.65
+        h.OutlineTransparency = 1
+        h.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+        h.Parent = GUI
+        Highlights[player] = h
+    end
+
+    local h = Highlights[player]
+    h.Adornee = character
+    h.OutlineTransparency = 1
+
+    local isFriend = Friends[player.UserId] == true
+
+    h.FillColor = isFriend
+        and Color3.fromRGB(0,255,80)
+        or Color3.fromRGB(255,40,40)
+
+    h.Enabled = Config.ESP and Config.Highlight
+
+    if not Labels[player] then
+        local bb = Instance.new("BillboardGui")
+        bb.Size = UDim2.fromOffset(180,75)
+        bb.StudsOffset = Vector3.new(0,3,0)
+        bb.AlwaysOnTop = true
+        bb.Parent = GUI
+
+        local txt = Instance.new("TextLabel")
+        txt.Size = UDim2.fromScale(1,1)
+        txt.BackgroundTransparency = 1
+        txt.TextColor3 = Color3.new(1,1,1)
+        txt.TextStrokeTransparency = 0
+        txt.TextScaled = true
+        txt.Parent = bb
+
+        Labels[player] = bb
+    end
+
+    local root = character:FindFirstChild("HumanoidRootPart")
+    local humanoid = character:FindFirstChildOfClass("Humanoid")
+
+    if root and humanoid then
+        local bb = Labels[player]
+        bb.Adornee = root
+        bb.Enabled = Config.ESP and (
+            Config.Name or Config.Distance or Config.Health
+        )
+
+        local lines = {}
+
+        if Config.Name then
+            table.insert(lines,player.DisplayName)
+        end
+
+        if Config.Distance and LP.Character then
+            local myRoot = LP.Character:FindFirstChild("HumanoidRootPart")
+            if myRoot then
+                local distance = (root.Position-myRoot.Position).Magnitude
+                table.insert(lines,math.floor(distance).." studs")
+            end
+        end
+
+        if Config.Health then
+            table.insert(lines,
+                "HP: "..math.floor(humanoid.Health).."/"..math.floor(humanoid.MaxHealth)
+            )
+        end
+
+        bb:FindFirstChildOfClass("TextLabel").Text = table.concat(lines,"\n")
+    end
+
+    -- Configurable outline
+    Outlines[player] = Outlines[player] or {}
+
+    for _,part in ipairs(character:GetDescendants()) do
+        if part:IsA("BasePart") then
+            local box = Outlines[player][part]
+
+            if not box then
+                box = Instance.new("SelectionBox")
+                box.Adornee = part
+                box.SurfaceTransparency = 1
+                box.Parent = GUI
+                Outlines[player][part] = box
+            end
+
+            box.Color3 = isFriend
+                and Color3.fromRGB(0,255,80)
+                or Config.OutlineColor
+
+            box.LineThickness = Config.OutlineThickness
+            box.Transparency = Config.OutlineStrength
+            box.Visible = Config.ESP and Config.OutlineEnabled
+        end
+    end
+end
+
+local function updateESP()
+    for _,player in ipairs(Players:GetPlayers()) do
+        if player ~= LP then
+            local character = player.Character
+
+            if Config.ESP and character then
+                createESP(player,character)
+            else
+                if Highlights[player] then
+                    Highlights[player].Enabled = false
+                end
+                if Labels[player] then
+                    Labels[player].Enabled = false
+                end
+                if Outlines[player] then
+                    for _,box in pairs(Outlines[player]) do
+                        box.Visible = false
+                    end
+                end
+            end
+        end
+    end
+end
+
+-- AIM TARGET LOCK
+
+local function visible(character,part)
+    local params = RaycastParams.new()
+    params.FilterType = Enum.RaycastFilterType.Exclude
+    params.FilterDescendantsInstances = {LP.Character}
+    params.IgnoreWater = true
+
+    local origin = Camera.CFrame.Position
+    local direction = part.Position-origin
+
+    local result = workspace:Raycast(origin,direction,params)
+
+    return result and result.Instance:IsDescendantOf(character)
+end
+
+local function validTarget(player)
+    if not player or player == LP then return nil end
+    if Friends[player.UserId] then return nil end
+
+    local character = player.Character
+    if not character then return nil end
+
+    local humanoid = character:FindFirstChildOfClass("Humanoid")
+    local root = character:FindFirstChild("HumanoidRootPart")
+    local part = character:FindFirstChild(Config.TargetPart)
+
+    if not humanoid or humanoid.Health <= 0 or not root or not part then
+        return nil
+    end
+
+    local myCharacter = LP.Character
+    local myRoot = myCharacter and myCharacter:FindFirstChild("HumanoidRootPart")
+    if not myRoot then return nil end
+
+    if (root.Position-myRoot.Position).Magnitude > Config.MaxDistance then
+        return nil
+    end
+
+    if not visible(character,part) then
+        return nil
+    end
+
+    return part
+end
+
+local function getTarget()
+    -- Keep the current target until it becomes invalid.
+    if LockedTarget then
+        local part = validTarget(LockedTarget)
+
+        if part then
+            return part
+        end
+
+        LockedTarget = nil
+    end
+
+    local center = Camera.ViewportSize/2
+    local bestDistance = Config.FOV
+    local bestPlayer = nil
+    local bestPart = nil
+
+    for _,player in ipairs(Players:GetPlayers()) do
+        local part = validTarget(player)
+
+        if part then
+            local screen,onScreen = Camera:WorldToViewportPoint(part.Position)
+
+            local distance = (
+                Vector2.new(screen.X,screen.Y)-center
+            ).Magnitude
+
+            if onScreen and distance < bestDistance then
+                bestDistance = distance
+                bestPlayer = player
+                bestPart = part
+            end
+        end
+    end
+
+    LockedTarget = bestPlayer
+    return bestPart
+end
+
+-- TABS
+
+local function showESP()
+    clear()
+
+    addToggle("ESP","ESP")
+    addToggle("Highlight","Highlight")
+    addToggle("Name","Name")
+    addToggle("Distance","Distance")
+    addToggle("Health","Health")
+    addToggle("Обводка","OutlineEnabled")
+
+    local editor = createButton(Content,"Настройки обводки")
+    editor.Activated:Connect(function()
+        clear()
+
+        addSlider("Толщина обводки","OutlineThickness",0.01,0.2)
+        addSlider("Сила цвета","OutlineStrength",0,1)
+
+        local colors = {
+            Color3.fromRGB(255,255,255),
+            Color3.fromRGB(255,0,0),
+            Color3.fromRGB(0,255,0),
+            Color3.fromRGB(0,150,255),
+            Color3.fromRGB(255,220,0),
+            Color3.fromRGB(180,0,255)
+        }
+
+        local names = {
+            "Белый","Красный","Зелёный",
+            "Синий","Жёлтый","Фиолетовый"
+        }
+
+        local index = 1
+        local colorButton = createButton(Content,"Цвет: "..names[index])
+
+        colorButton.Activated:Connect(function()
+            index = index % #colors + 1
+            Config.OutlineColor = colors[index]
+            colorButton.Text = "Цвет: "..names[index]
+        end)
+
+        local back = createButton(Content,"Назад")
+        back.Activated:Connect(showESP)
+    end)
+end
+
+local function showAIM()
+    clear()
+
+    addToggle("Aim Assist","AIM",function()
+        if not Config.AIM then
+            LockedTarget = nil
+        end
+    end)
+
+    addSlider("Размер FOV","FOV",25,500)
+    addSlider("Дальность","MaxDistance",50,1000)
+    addSlider("Плавность","Smoothness",1,25)
+
+    local targetButton = createButton(
+        Content,"Цель: "..Config.TargetPart
+    )
+
+    targetButton.Activated:Connect(function()
+        Config.TargetPart = Config.TargetPart == "Head"
+            and "HumanoidRootPart"
+            or "Head"
+
+        targetButton.Text = "Цель: "..Config.TargetPart
+        LockedTarget = nil
+    end)
+
+    addToggle("Показывать круг FOV","ShowFOV")
+end
+
+local function showBUTTON()
+    clear()
+
+    addToggle("Показывать кнопку AIM","ShowAimButton",refreshFloatingButtons)
+    addToggle("Показывать кнопку ESP","ShowESPButton",refreshFloatingButtons)
+end
+
+local function showFRIEND()
+    clear()
+
+    local info = Instance.new("TextLabel")
+    info.Size = UDim2.new(1,-8,0,35)
+    info.BackgroundTransparency = 1
+    info.TextColor3 = Color3.new(1,1,1)
+    info.Text = "Добавленные друзья не выбираются AIM"
+    info.TextSize = 12
+    info.Parent = Content
+
+    for _,player in ipairs(Players:GetPlayers()) do
+        if player ~= LP then
+            local b = createButton(Content,"")
+
+            local function refresh()
+                b.Text = player.DisplayName..
+                    (Friends[player.UserId] and "  [FRIEND]" or "  [ADD]")
+                b.BackgroundColor3 = Friends[player.UserId]
+                    and Color3.fromRGB(20,120,60)
+                    or Color3.fromRGB(42,42,55)
+            end
+
+            refresh()
+
+            b.Activated:Connect(function()
+                Friends[player.UserId] = not Friends[player.UserId]
+
+                if not Friends[player.UserId] then
+                    Friends[player.UserId] = nil
+                end
+
+                if LockedTa
