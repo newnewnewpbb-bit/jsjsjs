@@ -1,0 +1,565 @@
+-- ESP + Aimbot + Меню с вкладками + Floating-кнопки + FOV + настройки ESP
+-- LocalScript в StarterPlayerScripts
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+local Camera = workspace.CurrentCamera
+
+local LocalPlayer = Players.LocalPlayer
+local aimbotEnabled = false
+local espEnabled = true
+local aimKey = Enum.KeyCode.Q
+local smoothLevel = 5
+local espColor = Color3.fromRGB(255, 0, 0)
+
+local fovRadius = 150
+local fovVisible = true
+local espShowName = true
+local espShowHealth = true
+local espShowDistance = false
+local espShowDisplayName = true
+local aimPart = "Head"
+
+-- ================= GUI =================
+local gui = Instance.new("ScreenGui")
+gui.Name = "TestMenu"
+gui.ResetOnSpawn = false
+gui.Parent = LocalPlayer:WaitForChild("PlayerGui")
+
+-- Круглая кнопка
+local openBtn = Instance.new("TextButton")
+openBtn.Size = UDim2.new(0, 56, 0, 56)
+openBtn.Position = UDim2.new(0, 20, 0.5, -28)
+openBtn.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
+openBtn.Text = "≡"
+openBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+openBtn.TextSize = 26
+openBtn.Font = Enum.Font.GothamBold
+openBtn.BorderSizePixel = 0
+openBtn.Parent = gui
+Instance.new("UICorner", openBtn).CornerRadius = UDim.new(1, 0)
+
+local draggingBtn, dragStartBtn, startPosBtn, movedBtn = false, nil, nil, false
+
+openBtn.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1
+    or input.UserInputType == Enum.UserInputType.Touch then
+        draggingBtn = true
+        movedBtn = false
+        dragStartBtn = input.Position
+        startPosBtn = openBtn.Position
+        input.Changed:Connect(function()
+            if input.UserInputState == Enum.UserInputState.End then
+                draggingBtn = false
+            end
+        end)
+    end
+end)
+
+openBtn.InputChanged:Connect(function(input)
+    if draggingBtn and (input.UserInputType == Enum.UserInputType.MouseMovement
+    or input.UserInputType == Enum.UserInputType.Touch) then
+        local delta = input.Position - dragStartBtn
+        if math.abs(delta.X) > 5 or math.abs(delta.Y) > 5 then movedBtn = true end
+        local vp = Camera.ViewportSize
+        local newX = math.clamp(startPosBtn.X.Offset + delta.X, 0, vp.X - 56)
+        local newY = math.clamp(startPosBtn.Y.Offset + delta.Y, 0, vp.Y - 56)
+        openBtn.Position = UDim2.new(0, newX, 0, newY)
+    end
+end)
+
+-- Основное окно
+local frame = Instance.new("Frame")
+frame.Size = UDim2.new(0, 280, 0, 470)
+frame.Position = UDim2.new(0, 90, 0.5, -235)
+frame.BackgroundColor3 = Color3.fromRGB(25, 25, 25)
+frame.BorderSizePixel = 0
+frame.Visible = false
+frame.Parent = gui
+Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 10)
+
+local title = Instance.new("TextLabel")
+title.Size = UDim2.new(1, -20, 0, 30)
+title.Position = UDim2.new(0, 10, 0, 6)
+title.BackgroundTransparency = 1
+title.Text = "Menu"
+title.TextColor3 = Color3.fromRGB(255, 255, 255)
+title.Font = Enum.Font.GothamBold
+title.TextSize = 16
+title.TextXAlignment = Enum.TextXAlignment.Left
+title.Parent = frame
+
+-- Вкладки
+local tabBar = Instance.new("Frame")
+tabBar.Size = UDim2.new(1, -20, 0, 30)
+tabBar.Position = UDim2.new(0, 10, 0, 40)
+tabBar.BackgroundTransparency = 1
+tabBar.Parent = frame
+
+local function makeTabButton(text, x, width)
+    local b = Instance.new("TextButton")
+    b.Size = UDim2.new(0, width or 84, 1, 0)
+    b.Position = UDim2.new(0, x, 0, 0)
+    b.BackgroundColor3 = Color3.fromRGB(60, 60, 60)
+    b.BorderSizePixel = 0
+    b.Text = text
+    b.TextColor3 = Color3.fromRGB(255, 255, 255)
+    b.Font = Enum.Font.Gotham
+    b.TextSize = 14
+    b.Parent = tabBar
+    Instance.new("UICorner", b).CornerRadius = UDim.new(0, 6)
+    return b
+end
+
+local aimTabBtn = makeTabButton("Aimbot", 0)
+local espTabBtn = makeTabButton("ESP", 88)
+local btnTabBtn = makeTabButton("Button", 176)
+
+local function makePage()
+    local p = Instance.new("Frame")
+    p.Size = UDim2.new(1, -20, 1, -80)
+    p.Position = UDim2.new(0, 10, 0, 76)
+    p.BackgroundTransparency = 1
+    p.Visible = false
+    p.Parent = frame
+    return p
+end
+
+local aimPage = makePage()
+local espPage = makePage()
+local btnPage = makePage()
+aimPage.Visible = true
+
+local pages = {Aimbot = aimPage, ESP = espPage, Button = btnPage}
+local tabBtns = {Aimbot = aimTabBtn, ESP = espTabBtn, Button = btnTabBtn}
+
+local function setTab(name)
+    for n, p in pairs(pages) do p.Visible = (n == name) end
+    for n, b in pairs(tabBtns) do
+        b.BackgroundColor3 = (n == name) and Color3.fromRGB(0, 140, 220) or Color3.fromRGB(60, 60, 60)
+    end
+end
+aimTabBtn.MouseButton1Click:Connect(function() setTab("Aimbot") end)
+espTabBtn.MouseButton1Click:Connect(function() setTab("ESP") end)
+btnTabBtn.MouseButton1Click:Connect(function() setTab("Button") end)
+setTab("Aimbot")
+
+-- Хелпер тумблера
+local function makeToggle(parent, text, y, initialState, callback)
+    local btn = Instance.new("TextButton")
+    btn.Size = UDim2.new(1, 0, 0, 36)
+    btn.Position = UDim2.new(0, 0, 0, y)
+    btn.BackgroundColor3 = initialState and Color3.fromRGB(0, 170, 0) or Color3.fromRGB(80, 80, 80)
+    btn.BorderSizePixel = 0
+    btn.Text = text .. ": " .. (initialState and "ON" or "OFF")
+    btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+    btn.Font = Enum.Font.Gotham
+    btn.TextSize = 14
+    btn.Parent = parent
+    Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 6)
+    local state = initialState
+    btn.MouseButton1Click:Connect(function()
+        state = not state
+        btn.BackgroundColor3 = state and Color3.fromRGB(0, 170, 0) or Color3.fromRGB(80, 80, 80)
+        btn.Text = text .. ": " .. (state and "ON" or "OFF")
+        callback(state)
+    end)
+    return btn
+end
+
+-- Хелпер слайдера
+local function makeSlider(parent, text, y, minVal, maxVal, initVal, callback)
+    local container = Instance.new("Frame")
+    container.Size = UDim2.new(1, 0, 0, 46)
+    container.Position = UDim2.new(0, 0, 0, y)
+    container.BackgroundTransparency = 1
+    container.Parent = parent
+
+    local label = Instance.new("TextLabel")
+    label.Size = UDim2.new(1, 0, 0, 18)
+    label.BackgroundTransparency = 1
+    label.Text = text .. ": " .. initVal
+    label.TextColor3 = Color3.fromRGB(255, 255, 255)
+    label.Font = Enum.Font.Gotham
+    label.TextSize = 13
+    label.TextXAlignment = Enum.TextXAlignment.Left
+    label.Parent = container
+
+    local bar = Instance.new("Frame")
+    bar.Size = UDim2.new(1, 0, 0, 10)
+    bar.Position = UDim2.new(0, 0, 0, 24)
+    bar.BackgroundColor3 = Color3.fromRGB(60, 60, 60)
+    bar.BorderSizePixel = 0
+    bar.Parent = container
+    Instance.new("UICorner", bar).CornerRadius = UDim.new(1, 0)
+
+    local fill = Instance.new("Frame")
+    fill.Size = UDim2.new((initVal - minVal) / (maxVal - minVal), 0, 1, 0)
+    fill.BackgroundColor3 = Color3.fromRGB(0, 140, 220)
+    fill.BorderSizePixel = 0
+    fill.Parent = bar
+    Instance.new("UICorner", fill).CornerRadius = UDim.new(1, 0)
+
+    local knob = Instance.new("Frame")
+    knob.Size = UDim2.new(0, 18, 0, 18)
+    knob.Position = UDim2.new(fill.Size.X.Scale, -9, 0.5, -9)
+    knob.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+    knob.BorderSizePixel = 0
+    knob.Parent = bar
+    Instance.new("UICorner", knob).CornerRadius = UDim.new(1, 0)
+
+    local dragS = false
+    local function updateFromX(mouseX)
+        local absPos = bar.AbsolutePosition.X
+        local absSize = bar.AbsoluteSize.X
+        local rel = math.clamp((mouseX - absPos) / absSize, 0, 1)
+        local val = math.floor(minVal + (maxVal - minVal) * rel)
+        fill.Size = UDim2.new(rel, 0, 1, 0)
+        knob.Position = UDim2.new(rel, -9, 0.5, -9)
+        label.Text = text .. ": " .. val
+        callback(val)
+    end
+
+    bar.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1
+        or input.UserInputType == Enum.UserInputType.Touch then
+            dragS = true
+            updateFromX(input.Position.X)
+        end
+    end)
+    UserInputService.InputChanged:Connect(function(input)
+        if dragS and (input.UserInputType == Enum.UserInputType.MouseMovement
+        or input.UserInputType == Enum.UserInputType.Touch) then
+            updateFromX(input.Position.X)
+        end
+    end)
+    UserInputService.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1
+        or input.UserInputType == Enum.UserInputType.Touch then
+            dragS = false
+        end
+    end)
+end
+
+-- Хелпер селектора
+local function makeSelector(parent, text, y, options, initIndex, callback)
+    local container = Instance.new("Frame")
+    container.Size = UDim2.new(1, 0, 0, 46)
+    container.Position = UDim2.new(0, 0, 0, y)
+    container.BackgroundTransparency = 1
+    container.Parent = parent
+
+    local label = Instance.new("TextLabel")
+    label.Size = UDim2.new(1, 0, 0, 18)
+    label.BackgroundTransparency = 1
+    label.Text = text
+    label.TextColor3 = Color3.fromRGB(255, 255, 255)
+    label.Font = Enum.Font.Gotham
+    label.TextSize = 13
+    label.TextXAlignment = Enum.TextXAlignment.Left
+    label.Parent = container
+
+    local current = initIndex
+    local buttons = {}
+    local btnWidth = 1 / #options
+
+    for i, opt in ipairs(options) do
+        local b = Instance.new("TextButton")
+        b.Size = UDim2.new(btnWidth, -4, 0, 22)
+        b.Position = UDim2.new((i - 1) * btnWidth, 2, 0, 22)
+        b.BackgroundColor3 = (i == current) and Color3.fromRGB(0, 140, 220) or Color3.fromRGB(60, 60, 60)
+        b.BorderSizePixel = 0
+        b.Text = opt
+        b.TextColor3 = Color3.fromRGB(255, 255, 255)
+        b.Font = Enum.Font.Gotham
+        b.TextSize = 12
+        b.Parent = container
+        Instance.new("UICorner", b).CornerRadius = UDim.new(0, 4)
+        buttons[i] = b
+        b.MouseButton1Click:Connect(function()
+            current = i
+            for j, bb in ipairs(buttons) do
+                bb.BackgroundColor3 = (j == current) and Color3.fromRGB(0, 140, 220) or Color3.fromRGB(60, 60, 60)
+            end
+            callback(opt)
+        end)
+    end
+end
+
+-- Контент вкладок
+makeToggle(aimPage, "Aimbot (hold Q)", 0, aimbotEnabled, function(s) aimbotEnabled = s end)
+
+makeToggle(aimPage, "Show FOV", 44, true, function(s)
+    fovVisible = s
+    fovCircle.Visible = s
+end)
+
+makeSlider(aimPage, "FOV Radius", 88, 30, 400, fovRadius, function(v)
+    fovRadius = v
+    fovCircle.Size = UDim2.new(0, v * 2, 0, v * 2)
+    fovCircle.Position = UDim2.new(0.5, -v, 0.5, -v)
+end)
+
+makeSelector(aimPage, "Aim Part", 140, {"Head", "Torso", "Legs"}, 1, function(opt)
+    aimPart = opt
+end)
+
+makeSlider(aimPage, "Smoothness", 192, 1, 10, smoothLevel, function(v)
+    smoothLevel = v
+end)
+
+makeToggle(espPage, "ESP", 0, espEnabled, function(s)
+    espEnabled = s
+    for _, p in ipairs(Players:GetPlayers()) do
+        if p == LocalPlayer then continue end
+        local char = p.Character
+        if not char then continue end
+        local h = char:FindFirstChild("ESP_" .. p.Name)
+        if h then h.Enabled = s end
+    end
+end)
+
+makeToggle(espPage, "Name", 44, true, function(s) espShowName = s end)
+makeToggle(espPage, "Health", 88, true, function(s) espShowHealth = s end)
+makeToggle(espPage, "Distance", 132, false, function(s) espShowDistance = s end)
+
+-- Floating-кнопки
+local function makeDraggable(obj)
+    local dragging, dragStart, startPos
+    obj.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1
+        or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = true
+            dragStart = input.Position
+            startPos = obj.Position
+            input.Changed:Connect(function()
+                if input.UserInputState == Enum.UserInputState.End then
+                    dragging = false
+                end
+            end)
+        end
+    end)
+    obj.InputChanged:Connect(function(input)
+        if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement
+        or input.UserInputType == Enum.UserInputType.Touch) then
+            local delta = input.Position - dragStart
+            local vp = Camera.ViewportSize
+            local newX = math.clamp(startPos.X.Offset + delta.X, 0, vp.X - obj.AbsoluteSize.X)
+            local newY = math.clamp(startPos.Y.Offset + delta.Y, 0, vp.Y - obj.AbsoluteSize.Y)
+            obj.Position = UDim2.new(0, newX, 0, newY)
+        end
+    end)
+end
+
+local floatAim = Instance.new("TextButton")
+floatAim.Size = UDim2.new(0, 70, 0, 70)
+floatAim.Position = UDim2.new(0, 20, 1, -170)
+floatAim.BackgroundColor3 = Color3.fromRGB(80, 80, 80)
+floatAim.Text = "AIM\nOFF"
+floatAim.TextColor3 = Color3.fromRGB(255, 255, 255)
+floatAim.Font = Enum.Font.GothamBold
+floatAim.TextSize = 14
+floatAim.BorderSizePixel = 0
+floatAim.Visible = false
+floatAim.Parent = gui
+Instance.new("UICorner", floatAim).CornerRadius = UDim.new(0, 10)
+makeDraggable(floatAim)
+
+local function updateFloatAim()
+    floatAim.BackgroundColor3 = aimbotEnabled and Color3.fromRGB(0, 170, 0) or Color3.fromRGB(80, 80, 80)
+    floatAim.Text = "AIM\n" .. (aimbotEnabled and "ON" or "OFF")
+end
+floatAim.MouseButton1Click:Connect(function()
+    aimbotEnabled = not aimbotEnabled
+    updateFloatAim()
+end)
+
+local floatEsp = Instance.new("TextButton")
+floatEsp.Size = UDim2.new(0, 70, 0, 70)
+floatEsp.Position = UDim2.new(0, 110, 1, -170)
+floatEsp.BackgroundColor3 = espEnabled and Color3.fromRGB(0, 170, 0) or Color3.fromRGB(80, 80, 80)
+floatEsp.Text = "ESP\n" .. (espEnabled and "ON" or "OFF")
+floatEsp.TextColor3 = Color3.fromRGB(255, 255, 255)
+floatEsp.Font = Enum.Font.GothamBold
+floatEsp.TextSize = 14
+floatEsp.BorderSizePixel = 0
+floatEsp.Visible = false
+floatEsp.Parent = gui
+Instance.new("UICorner", floatEsp).CornerRadius = UDim.new(0, 10)
+makeDraggable(floatEsp)
+
+local function updateFloatEsp()
+    floatEsp.BackgroundColor3 = espEnabled and Color3.fromRGB(0, 170, 0) or Color3.fromRGB(80, 80, 80)
+    floatEsp.Text = "ESP\n" .. (espEnabled and "ON" or "OFF")
+end
+floatEsp.MouseButton1Click:Connect(function()
+    espEnabled = not espEnabled
+    updateFloatEsp()
+    for _, p in ipairs(Players:GetPlayers()) do
+        if p == LocalPlayer then continue end
+        local char = p.Character
+        if not char then continue end
+        local h = char:FindFirstChild("ESP_" .. p.Name)
+        if h then h.Enabled = espEnabled end
+    end
+end)
+
+makeToggle(btnPage, "Show Aimbot Button", 0, false, function(s) floatAim.Visible = s end)
+makeToggle(btnPage, "Show ESP Button", 44, false, function(s) floatEsp.Visible = s end)
+
+-- Открытие/закрытие меню
+local open = false
+local function setOpen(v)
+    open = v
+    if v then
+        frame.Visible = true
+        frame.Size = UDim2.new(0, 0, 0, 470)
+        TweenService:Create(frame, TweenInfo.new(0.15), {Size = UDim2.new(0, 280, 0, 470)}):Play()
+    else
+        local tw = TweenService:Create(frame, TweenInfo.new(0.12), {Size = UDim2.new(0, 0, 0, 470)})
+        tw:Play()
+        tw.Completed:Connect(function() if not open then frame.Visible = false end end)
+    end
+end
+openBtn.MouseButton1Click:Connect(function()
+    if movedBtn then return end
+    setOpen(not open)
+end)
+
+-- FOV круг
+local fovCircle = Instance.new("Frame")
+fovCircle.Size = UDim2.new(0, fovRadius * 2, 0, fovRadius * 2)
+fovCircle.Position = UDim2.new(0.5, -fovRadius, 0.5, -fovRadius)
+fovCircle.BackgroundTransparency = 1
+fovCircle.BorderSizePixel = 0
+fovCircle.Visible = fovVisible
+fovCircle.Parent = gui
+Instance.new("UICorner", fovCircle).CornerRadius = UDim.new(1, 0)
+
+local fovStroke = Instance.new("UIStroke", fovCircle)
+fovStroke.Color = Color3.fromRGB(0, 200, 255)
+fovStroke.Thickness = 2
+fovStroke.Transparency = 0.3
+
+-- ESP
+local espBillboards = {}
+
+local function createESP(player)
+    if player == LocalPlayer then return end
+    local function apply(char)
+        if not char then return end
+        local oldH = char:FindFirstChild("ESP_" .. player.Name)
+        if oldH then oldH:Destroy() end
+        local h = Instance.new("Highlight")
+        h.Name = "ESP_" .. player.Name
+        h.FillColor = espColor
+        h.OutlineColor = Color3.fromRGB(255, 255, 255)
+        h.FillTransparency = 0.5
+        h.OutlineTransparency = 0
+        h.Adornee = char
+        h.Enabled = espEnabled
+        h.Parent = char
+
+        local head = char:FindFirstChild("Head")
+        if not head then return end
+        local oldB = head:FindFirstChild("ESP_Info")
+        if oldB then oldB:Destroy() end
+
+        local bb = Instance.new("BillboardGui")
+        bb.Name = "ESP_Info"
+        bb.Size = UDim2.new(0, 200, 0, 80)
+        bb.StudsOffset = Vector3.new(0, 2.5, 0)
+        bb.AlwaysOnTop = true
+        bb.Parent = head
+
+        local nameLabel = Instance.new("TextLabel")
+        nameLabel.Name = "NameLabel"
+        nameLabel.Size = UDim2.new(1, 0, 0, 20)
+        nameLabel.BackgroundTransparency = 1
+        nameLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+        nameLabel.TextStrokeTransparency = 0
+        nameLabel.Font = Enum.Font.GothamBold
+        nameLabel.TextSize = 14
+        nameLabel.Parent = bb
+
+        local healthLabel = Instance.new("TextLabel")
+        healthLabel.Name = "HealthLabel"
+        healthLabel.Size = UDim2.new(1, 0, 0, 16)
+        healthLabel.Position = UDim2.new(0, 0, 0, 20)
+        healthLabel.BackgroundTransparency = 1
+        healthLabel.TextColor3 = Color3.fromRGB(0, 255, 0)
+        healthLabel.TextStrokeTransparency = 0
+        healthLabel.Font = Enum.Font.Gotham
+        healthLabel.TextSize = 12
+        healthLabel.Parent = bb
+
+        local distLabel = Instance.new("TextLabel")
+        distLabel.Name = "DistLabel"
+        distLabel.Size = UDim2.new(1, 0, 0, 16)
+        distLabel.Position = UDim2.new(0, 0, 0, 36)
+        distLabel.BackgroundTransparency = 1
+        distLabel.TextColor3 = Color3.fromRGB(200, 200, 200)
+        distLabel.TextStrokeTransparency = 0
+        distLabel.Font = Enum.Font.Gotham
+        distLabel.TextSize = 12
+        distLabel.Parent = bb
+
+        espBillboards[player] = bb
+    end
+    if player.Character then apply(player.Character) end
+    player.CharacterAdded:Connect(apply)
+end
+
+local function removeESP(player)
+    local char = player.Character
+    if char then
+        local h = char:FindFirstChild("ESP_" .. player.Name)
+        if h then h:Destroy() end
+        local head = char:FindFirstChild("Head")
+        if head then
+            local b = head:FindFirstChild("ESP_Info")
+            if b then b:Destroy() end
+        end
+    end
+    espBillboards[player] = nil
+end
+
+Players.PlayerAdded:Connect(createESP)
+Players.PlayerRemoving:Connect(removeESP)
+for _, p in ipairs(Players:GetPlayers()) do createESP(p) end
+
+RunService.RenderStepped:Connect(function()
+    for player, bb in pairs(espBillboards) do
+        if not bb.Parent then
+            espBillboards[player] = nil
+            continue
+        end
+        local char = player.Character
+        if not char then continue end
+        local hrp = char:FindFirstChild("HumanoidRootPart")
+        local hum = char:FindFirstChildOfClass("Humanoid")
+        if not hrp or not hum then continue end
+
+        local nameLabel = bb:FindFirstChild("NameLabel")
+        local healthLabel = bb:FindFirstChild("HealthLabel")
+        local distLabel = bb:FindFirstChild("DistLabel")
+
+        if nameLabel then
+            nameLabel.Visible = espShowName
+            if espShowName then
+                nameLabel.Text = espShowDisplayName and player.DisplayName or player.Name
+            end
+        end
+
+        if healthLabel then
+            healthLabel.Visible = espShowHealth
+            if espShowHealth then
+                healthLabel.Text = "HP: " .. math.floor(hum.Health) .. "/" .. math.floor(hum.MaxHealth)
+                local ratio = hum.Health / hum.MaxHealth
+                healthLabel.TextColor3 = Color3.fromRGB(255 * (1 - ratio), 255 * ratio, 0)
+            end
+        end
+
+        if distLabe
